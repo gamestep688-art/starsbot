@@ -15,7 +15,7 @@ from fragment_api_lib.v3 import FragmentAPIv3
 TOKEN = os.getenv("BOT_TOKEN", "").strip()
 ADMIN = int(os.getenv("ADMIN_ID", "8355363043"))
 SUPPORT_USERNAME = os.getenv("SUPPORT_USERNAME", "NUBvs67").lstrip("@")
-CHANNEL_USERNAME = os.getenv("CHANNEL_USERNAME", "patric176").lstrip("@")
+CHANNEL_USERNAME = os.getenv("CHANNEL_USERNAME", "pacric176").lstrip("@")
 PRICE = float(os.getenv("STAR_PRICE", "1.55"))
 MIN_STARS = int(os.getenv("MIN_STARS", "50"))
 PAY = os.getenv(
@@ -66,7 +66,6 @@ async def is_subscribed(uid: int) -> bool:
         member = await bot.get_chat_member(f"@{CHANNEL_USERNAME}", uid)
         return member.status in {"member", "administrator", "creator"}
     except TelegramForbiddenError:
-        # Бот не в админах канала — не блокируем всех пользователей намертво
         return True
     except Exception:
         return False
