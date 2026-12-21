@@ -547,6 +547,88 @@ async def yes_btn(c: CallbackQuery):
         )
 
         await c.message.edit_caption(
-            
+            caption=(
+                f"✅ <b>Заявка #{oid} · Выдано</b>\n\n"
+                "<blockquote>"
+                f"• Покупатель: <b>{o['buyer']}</b> (<code>{o['uid']}</code>)\n"
+                f"• Получатель: <code>@{o['name']}</code>\n"
+                f"• Объём: <b>{o['qty']} ⭐</b>\n"
+                f"• Сумма: <b>{o['rub']:.2f} ₽</b>"
+                "</blockquote>\n"
+                f"• Ref: <code>{ref_id}</code>\n"
+                f"• TX: <code>{tx_hash}</code>"
+            ),
+            reply_markup=None,
+            parse_mode="HTML",
+        )
+        await bot.send_message(
+            o["uid"],
+            f"🎉 <b>Готово! Заказ #{oid} улетел</b>\n\n"
+            "<blockquote>"
+            f"<b>{o['qty']} ⭐</b> уже отправлены для <code>@{o['name']}</code>."
+            "</blockquote>",
+            reply_markup=InlineKeyboardMarkup(
+                inline_keyboard=[
+                    [InlineKeyboardButton(text="⚡ Зарядить ещё", callback_data="buy")]
+                ]
+            ),
+            parse_mode="HTML",
+        )
+    except Exception as e:
+        o["status"] = "needs_manual"
+        await c.message.edit_caption(
+            caption=(
+                f"⚠️ <b>Заявка #{oid} · Ошибка автовыдачи</b>\n\n"
+                "<blockquote>"
+                f"• Покупатель: <b>{o['buyer']}</b> (<code>{o['uid']}</code>)\n"
+                f"• Получатель: <code>@{o['name']}</code>\n"
+                f"• Объём: <b>{o['qty']} ⭐</b>\n"
+                f"• Сумма: <b>{o['rub']:.2f} ₽</b>"
+                "</blockquote>\n"
+                f"<code>{str(e)[:400]}</code>"
+            ),
+            reply_markup=None,
+            parse_mode="HTML",
+        )
+        await bot.send_message(
+            o["uid"],
+            f"⏳ <b>Заявка #{oid} на ручной проверке</b>\n\n"
+            "Оплату видим, но автоотправка затупила. "
+            f"Напиши в @{SUPPORT_USERNAME} с номером заявки.",
+            parse_mode="HTML",
+        )
 
 
+@router.callback_query(F.data.startswith("no_"))
+async def no_btn(c: CallbackQuery):
+    if c.from_user.id != ADMIN:
+        await c.answer()
+        return
+    oid = int(c.data.split("_")[1])
+    o = orders.get(oid)
+    if not o or o["status"] != "pending":
+        await c.answer("Уже обработано", show_alert=True)
+        return
+    o["status"] = "rejected"
+    await c.message.edit_caption(
+        caption=(c.message.caption or "") + "\n\n❌ <b>Отклонено</b>",
+        reply_markup=None,
+        parse_mode="HTML",
+    )
+    await bot.send_message(
+        o["uid"],
+        f"😕 <b>Заявка #{oid} отклонена</b>\n\n"
+        f"Если деньги списались — пиши в @{SUPPORT_USERNAME}, разберёмся.",
+        parse_mode="HTML",
+    )
+    await c.answer("Отклонено")
+
+
+async def main():
+    dp.include_router(router)
+    print("Бот запущен!")
+    await dp.start_polling(bot)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
