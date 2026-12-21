@@ -6,10 +6,8 @@ from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
 from aiogram.filters import CommandStart
 from aiogram.types import (
     CallbackQuery,
-    FSInputFile,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
-    InputMediaPhoto,
     Message,
 )
 from fragment_api_lib.v3 import FragmentAPIv3
@@ -24,9 +22,6 @@ PAY = os.getenv(
     "PAY_DETAILS",
     "Ozon Банк (СБП): +7 927 007-24-58",
 )
-
-# Положи файл image_2a9edf.jpg рядом с bot.py в репо или задай BANNER_FILE / URL / file_id в env
-BANNER_FILE = os.getenv("BANNER_FILE", "image_2a9edf.jpg").strip()
 
 TON_SEED = os.getenv("TON_SEED", "").strip()
 WALLET_TYPE = os.getenv("WALLET_TYPE", "v5r1").strip()
@@ -63,46 +58,6 @@ def buy_stars_sync(username: str, qty: int, order_id: int, ts: int) -> dict:
         username.lstrip("@"),
         qty,
         idempotency_key=f"starsbot:{order_id}:{ts}",
-    )
-
-
-def _banner_media(path_or_id: str = BANNER_FILE):
-    if path_or_id.startswith(("http://", "https://")):
-        return path_or_id
-    if os.path.exists(path_or_id):
-        return FSInputFile(path_or_id)
-    return path_or_id
-
-
-async def send_screen(
-    m: Message,
-    text: str,
-    kb: InlineKeyboardMarkup | None = None,
-    photo: str = BANNER_FILE,
-    edit: bool = False,
-):
-    media = _banner_media(photo)
-
-    if edit:
-        try:
-            await m.edit_media(
-                media=InputMediaPhoto(media=media, caption=text, parse_mode="HTML"),
-                reply_markup=kb,
-            )
-            return
-        except TelegramBadRequest as e:
-            if "message is not modified" in str(e):
-                return
-            try:
-                await m.delete()
-            except Exception:
-                pass
-
-    await m.answer_photo(
-        photo=media,
-        caption=text,
-        reply_markup=kb,
-        parse_mode="HTML",
     )
 
 
@@ -144,6 +99,14 @@ def sub_text() -> str:
         "</blockquote>\n"
         "Подписался — жми кнопку снизу 👇"
     )
+
+
+async def safe_edit(m: Message, text: str, kb: InlineKeyboardMarkup | None = None):
+    try:
+        await m.edit_text(text, reply_markup=kb, parse_mode="HTML")
+    except TelegramBadRequest as e:
+        if "message is not modified" not in str(e):
+            await m.answer(text, reply_markup=kb, parse_mode="HTML")
 
 
 def main_kb() -> InlineKeyboardMarkup:
@@ -198,10 +161,10 @@ def welcome_text() -> str:
 async def start(m: Message):
     uid = m.from_user.id
     if not await is_subscribed(uid):
-        await send_screen(m, sub_text(), sub_kb(), edit=False)
+        await m.answer(sub_text(), reply_markup=sub_kb(), parse_mode="HTML")
         return
     step.pop(uid, None)
-    await send_screen(m, welcome_text(), main_kb(), edit=False)
+    await m.answer(welcome_text(), reply_markup=main_kb(), parse_mode="HTML")
 
 
 @router.callback_query(F.data == "check_sub")
@@ -209,7 +172,7 @@ async def check_sub(c: CallbackQuery):
     uid = c.from_user.id
     if await is_subscribed(uid):
         step.pop(uid, None)
-        await send_screen(c.message, welcome_text(), main_kb(), edit=True)
+        await safe_edit(c.message, welcome_text(), main_kb())
         await c.answer("Красава, добро пожаловать! ✨")
     else:
         await c.answer(
@@ -221,11 +184,11 @@ async def check_sub(c: CallbackQuery):
 @router.callback_query(F.data == "back_menu")
 async def back_menu(c: CallbackQuery):
     if not await is_subscribed(c.from_user.id):
-        await send_screen(c.message, sub_text(), sub_kb(), edit=True)
+        await safe_edit(c.message, sub_text(), sub_kb())
         await c.answer()
         return
     step.pop(c.from_user.id, None)
-    await send_screen(c.message, welcome_text(), main_kb(), edit=True)
+    await safe_edit(c.message, welcome_text(), main_kb())
     await c.answer()
 
 
@@ -243,7 +206,7 @@ async def faq(c: CallbackQuery):
         "<b>4.</b> Подтверждаем — звёзды улетают сами ✨"
         "</blockquote>"
     )
-    await send_screen(c.message, txt, kb, edit=True)
+    await safe_edit(c.message, txt, kb)
     await c.answer()
 
 
@@ -267,14 +230,14 @@ async def support(c: CallbackQuery):
         "Сразу скинь <b>номер заявки</b> и чек, чтобы не тянуть."
         "</blockquote>"
     )
-    await send_screen(c.message, txt, kb, edit=True)
+    await safe_edit(c.message, txt, kb)
     await c.answer()
 
 
 @router.callback_query(F.data == "buy")
 async def buy(c: CallbackQuery):
     if not await is_subscribed(c.from_user.id):
-        await send_screen(c.message, sub_text(), sub_kb(), edit=True)
+        await safe_edit(c.message, sub_text(), sub_kb())
         await c.answer()
         return
     step[c.from_user.id] = {"stage": "qty"}
@@ -285,14 +248,14 @@ async def buy(c: CallbackQuery):
         f"(от <b>{MIN_STARS} ⭐</b>)."
         "</blockquote>"
     )
-    await send_screen(c.message, txt, preset_kb(), edit=True)
+    await safe_edit(c.message, txt, preset_kb())
     await c.answer()
 
 
 @router.callback_query(F.data.startswith("amt_"))
 async def preset_amount(c: CallbackQuery):
     if not await is_subscribed(c.from_user.id):
-        await send_screen(c.message, sub_text(), sub_kb(), edit=True)
+        await safe_edit(c.message, sub_text(), sub_kb())
         await c.answer()
         return
     qty = int(c.data.split("_")[1])
@@ -304,7 +267,7 @@ async def preset_amount(c: CallbackQuery):
 async def handle_photo(m: Message):
     uid = m.from_user.id
     if not await is_subscribed(uid):
-        await send_screen(m, sub_text(), sub_kb(), edit=False)
+        await m.answer(sub_text(), reply_markup=sub_kb(), parse_mode="HTML")
         return
     st = step.get(uid)
     if not st or st.get("stage") != "pay":
@@ -322,7 +285,7 @@ async def handle_photo(m: Message):
 async def texts(m: Message):
     uid = m.from_user.id
     if not await is_subscribed(uid):
-        await send_screen(m, sub_text(), sub_kb(), edit=False)
+        await m.answer(sub_text(), reply_markup=sub_kb(), parse_mode="HTML")
         return
     st = step.get(uid)
     if not st:
@@ -393,7 +356,10 @@ async def ask_username(
         "</blockquote>\n"
         "Напиши <b>@username</b> получателя или жми кнопку ниже:"
     )
-    await send_screen(m, txt, kb, edit=edit)
+    if edit:
+        await safe_edit(m, txt, kb)
+    else:
+        await m.answer(txt, reply_markup=kb, parse_mode="HTML")
 
 
 @router.callback_query(F.data.startswith("u_"))
@@ -459,7 +425,10 @@ async def send_bill(m: Message, uid: int, qty: int, name: str, edit: bool):
         f"🏦 <b>Реквизиты:</b>\n<code>{PAY}</code>\n\n"
         f"{hint}"
     )
-    await send_screen(m, txt, kb, edit=edit)
+    if edit:
+        await safe_edit(m, txt, kb)
+    else:
+        await m.answer(txt, reply_markup=kb, parse_mode="HTML")
 
 
 @router.callback_query(F.data == "paid")
@@ -467,7 +436,7 @@ async def paid_btn(c: CallbackQuery):
     global num
     uid = c.from_user.id
     if not await is_subscribed(uid):
-        await send_screen(c.message, sub_text(), sub_kb(), edit=True)
+        await safe_edit(c.message, sub_text(), sub_kb())
         await c.answer()
         return
 
@@ -490,181 +459,4 @@ async def paid_btn(c: CallbackQuery):
         "ts": ts,
         "buyer": f"@{c.from_user.username}" if c.from_user.username else f"ID {uid}",
         "name": st["name"],
-        "qty": st["qty"],
-        "rub": st["rub"],
-        "status": "pending",
-    }
-
-    await send_screen(
-        c.message,
-        f"⏳ <b>Заявка #{oid} улетела на проверку</b>\n\n"
-        "<blockquote>"
-        f"• Пакет: <b>{st['qty']} ⭐</b>\n"
-        f"• Получатель: <code>@{st['name']}</code>\n"
-        f"• Сумма: <b>{st['rub']:.2f} ₽</b>"
-        "</blockquote>\n"
-        "Как только чек ок — звёзды пойдут автоматом.",
-        InlineKeyboardMarkup(
-            inline_keyboard=[[InlineKeyboardButton(text="‹ В меню", callback_data="back_menu")]]
-        ),
-        edit=True,
-    )
-
-    kb = InlineKeyboardMarkup(
-        inline_keyboard=[
-            [
-                InlineKeyboardButton(text="✅ Подтвердить", callback_data=f"yes_{oid}"),
-                InlineKeyboardButton(text="❌ Отклонить", callback_data=f"no_{oid}"),
-            ]
-        ]
-    )
-    admin_text = (
-        f"🔔 <b>Заявка #{oid}</b>\n\n"
-        "<blockquote>"
-        f"• Покупатель: <b>{orders[oid]['buyer']}</b> (<code>{uid}</code>)\n"
-        f"• Получатель: <code>@{st['name']}</code>\n"
-        f"• Объём: <b>{st['qty']} ⭐</b>\n"
-        f"• Сумма: <b>{st['rub']:.2f} ₽</b>"
-        "</blockquote>"
-    )
-    await bot.send_photo(
-        ADMIN,
-        photo=photo_id,
-        caption=admin_text,
-        reply_markup=kb,
-        parse_mode="HTML",
-    )
-    await c.answer("Отправлено!")
-
-
-@router.callback_query(F.data == "cancel")
-async def cancel_btn(c: CallbackQuery):
-    step.pop(c.from_user.id, None)
-    await send_screen(
-        c.message,
-        "Отменили заказ.\n\n" + welcome_text(),
-        main_kb(),
-        edit=True,
-    )
-    await c.answer()
-
-
-@router.callback_query(F.data.startswith("yes_"))
-async def yes_btn(c: CallbackQuery):
-    if c.from_user.id != ADMIN:
-        await c.answer()
-        return
-    oid = int(c.data.split("_")[1])
-    o = orders.get(oid)
-    if not o or o["status"] != "pending":
-        await c.answer("Уже обработано", show_alert=True)
-        return
-
-    o["status"] = "processing"
-    await c.answer("Запускаю отправку...")
-    await c.message.edit_caption(
-        caption=(c.message.caption or "") + "\n\n⏳ <b>Отправка через Fragment...</b>",
-        reply_markup=None,
-        parse_mode="HTML",
-    )
-
-    try:
-        res = await asyncio.to_thread(buy_stars_sync, o["name"], o["qty"], oid, o["ts"])
-        if not res or not res.get("success"):
-            raise RuntimeError(f"Ответ API без success: {res}")
-
-        o["status"] = "done"
-        tx_hash = res.get("transaction_hash") or "—"
-        orders_info = res.get("orders") or []
-        ref_id = (
-            orders_info[0].get("ref_id")
-            if orders_info and isinstance(orders_info[0], dict)
-            else "—"
-        )
-
-        await c.message.edit_caption(
-            caption=(
-                f"✅ <b>Заявка #{oid} · Выдано</b>\n\n"
-                "<blockquote>"
-                f"• Покупатель: <b>{o['buyer']}</b> (<code>{o['uid']}</code>)\n"
-                f"• Получатель: <code>@{o['name']}</code>\n"
-                f"• Объём: <b>{o['qty']} ⭐</b>\n"
-                f"• Сумма: <b>{o['rub']:.2f} ₽</b>"
-                "</blockquote>\n"
-                f"• Ref: <code>{ref_id}</code>\n"
-                f"• TX: <code>{tx_hash}</code>"
-            ),
-            reply_markup=None,
-            parse_mode="HTML",
-        )
-        await bot.send_message(
-            o["uid"],
-            f"🎉 <b>Готово! Заказ #{oid} улетел</b>\n\n"
-            "<blockquote>"
-            f"<b>{o['qty']} ⭐</b> уже отправлены для <code>@{o['name']}</code>."
-            "</blockquote>",
-            reply_markup=InlineKeyboardMarkup(
-                inline_keyboard=[
-                    [InlineKeyboardButton(text="⚡ Зарядить ещё", callback_data="buy")]
-                ]
-            ),
-            parse_mode="HTML",
-        )
-    except Exception as e:
-        o["status"] = "needs_manual"
-        await c.message.edit_caption(
-            caption=(
-                f"⚠️ <b>Заявка #{oid} · Ошибка автовыдачи</b>\n\n"
-                "<blockquote>"
-                f"• Покупатель: <b>{o['buyer']}</b> (<code>{o['uid']}</code>)\n"
-                f"• Получатель: <code>@{o['name']}</code>\n"
-                f"• Объём: <b>{o['qty']} ⭐</b>\n"
-                f"• Сумма: <b>{o['rub']:.2f} ₽</b>"
-                "</blockquote>\n"
-                f"<code>{str(e)[:400]}</code>"
-            ),
-            reply_markup=None,
-            parse_mode="HTML",
-        )
-        await bot.send_message(
-            o["uid"],
-            f"⏳ <b>Заявка #{oid} на ручной проверке</b>\n\n"
-            "Оплату видим, но автоотправка затупила. "
-            f"Напиши в @{SUPPORT_USERNAME} с номером заявки.",
-            parse_mode="HTML",
-        )
-
-
-@router.callback_query(F.data.startswith("no_"))
-async def no_btn(c: CallbackQuery):
-    if c.from_user.id != ADMIN:
-        await c.answer()
-        return
-    oid = int(c.data.split("_")[1])
-    o = orders.get(oid)
-    if not o or o["status"] != "pending":
-        await c.answer("Уже обработано", show_alert=True)
-        return
-    o["status"] = "rejected"
-    await c.message.edit_caption(
-        caption=(c.message.caption or "") + "\n\n❌ <b>Отклонено</b>",
-        reply_markup=None,
-        parse_mode="HTML",
-    )
-    await bot.send_message(
-        o["uid"],
-        f"😕 <b>Заявка #{oid} отклонена</b>\n\n"
-        f"Если деньги списались — пиши в @{SUPPORT_USERNAME}, разберёмся.",
-        parse_mode="HTML",
-    )
-    await c.answer("Отклонено")
-
-
-async def main():
-    dp.include_router(router)
-    print("Бот запущен!")
-    await dp.start_polling(bot)
-
-
-if __name__ == "__main__":
-    asyncio.run(main())
+        
