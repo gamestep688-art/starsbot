@@ -459,4 +459,175 @@ async def paid_btn(c: CallbackQuery):
         "ts": ts,
         "buyer": f"@{c.from_user.username}" if c.from_user.username else f"ID {uid}",
         "name": st["name"],
-        
+        "qty": st["qty"],
+        "rub": st["rub"],
+        "status": "pending",
+    }
+
+    await safe_edit(
+        c.message,
+        f"⏳ <b>Заявка #{oid} улетела на проверку</b>\n\n"
+        "<blockquote>"
+        f"• Пакет: <b>{st['qty']} ⭐</b>\n"
+        f"• Получатель: <code>@{st['name']}</code>\n"
+        f"• Сумма: <b>{st['rub']:.2f} ₽</b>"
+        "</blockquote>\n"
+        "Как только чек ок — звёзды пойдут автоматом.",
+        InlineKeyboardMarkup(
+            inline_keyboard=[[InlineKeyboardButton(text="‹ В меню", callback_data="back_menu")]]
+        ),
+    )
+
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text="✅ Подтвердить", callback_data=f"yes_{oid}"),
+                InlineKeyboardButton(text="❌ Отклонить", callback_data=f"no_{oid}"),
+            ]
+        ]
+    )
+    admin_text = (
+        f"🔔 <b>Заявка #{oid}</b>\n\n"
+        "<blockquote>"
+        f"• Покупатель: <b>{orders[oid]['buyer']}</b> (<code>{uid}</code>)\n"
+        f"• Получатель: <code>@{st['name']}</code>\n"
+        f"• Объём: <b>{st['qty']} ⭐</b>\n"
+        f"• Сумма: <b>{st['rub']:.2f} ₽</b>"
+        "</blockquote>"
+    )
+    await bot.send_photo(
+        ADMIN,
+        photo=photo_id,
+        caption=admin_text,
+        reply_markup=kb,
+        parse_mode="HTML",
+    )
+    await c.answer("Отправлено!")
+
+
+@router.callback_query(F.data == "cancel")
+async def cancel_btn(c: CallbackQuery):
+    step.pop(c.from_user.id, None)
+    await safe_edit(c.message, "Отменили заказ.\n\n" + welcome_text(), main_kb())
+    await c.answer()
+
+
+@router.callback_query(F.data.startswith("yes_"))
+async def yes_btn(c: CallbackQuery):
+    if c.from_user.id != ADMIN:
+        await c.answer()
+        return
+    oid = int(c.data.split("_")[1])
+    o = orders.get(oid)
+    if not o or o["status"] != "pending":
+        await c.answer("Уже обработано", show_alert=True)
+        return
+
+    o["status"] = "processing"
+    await c.answer("Запускаю отправку...")
+    await c.message.edit_caption(
+        caption=(c.message.caption or "") + "\n\n⏳ <b>Отправка через Fragment...</b>",
+        reply_markup=None,
+        parse_mode="HTML",
+    )
+
+    try:
+        res = await asyncio.to_thread(buy_stars_sync, o["name"], o["qty"], oid, o["ts"])
+        if not res or not res.get("success"):
+            raise RuntimeError(f"Ответ API без success: {res}")
+
+        o["status"] = "done"
+        tx_hash = res.get("transaction_hash") or "—"
+        orders_info = res.get("orders") or []
+        ref_id = (
+            orders_info[0].get("ref_id")
+            if orders_info and isinstance(orders_info[0], dict)
+            else "—"
+        )
+
+        await c.message.edit_caption(
+            caption=(
+                f"✅ <b>Заявка #{oid} · Выдано</b>\n\n"
+                "<blockquote>"
+                f"• Покупатель: <b>{o['buyer']}</b> (<code>{o['uid']}</code>)\n"
+                f"• Получатель: <code>@{o['name']}</code>\n"
+                f"• Объём: <b>{o['qty']} ⭐</b>\n"
+                f"• Сумма: <b>{o['rub']:.2f} ₽</b>"
+                "</blockquote>\n"
+                f"• Ref: <code>{ref_id}</code>\n"
+                f"• TX: <code>{tx_hash}</code>"
+            ),
+            reply_markup=None,
+            parse_mode="HTML",
+        )
+        await bot.send_message(
+            o["uid"],
+            f"🎉 <b>Готово! Заказ #{oid} улетел</b>\n\n"
+            "<blockquote>"
+            f"<b>{o['qty']} ⭐</b> уже отправлены для <code>@{o['name']}</code>."
+            "</blockquote>",
+            reply_markup=InlineKeyboardMarkup(
+                inline_keyboard=[
+                    [InlineKeyboardButton(text="⚡ Зарядить ещё", callback_data="buy")]
+                ]
+            ),
+            parse_mode="HTML",
+        )
+    except Exception as e:
+        o["status"] = "needs_manual"
+        await c.message.edit_caption(
+            caption=(
+                f"⚠️ <b>Заявка #{oid} · Ошибка автовыдачи</b>\n\n"
+                "<blockquote>"
+                f"• Покупатель: <b>{o['buyer']}</b> (<code>{o['uid']}</code>)\n"
+                f"• Получатель: <code>@{o['name']}</code>\n"
+                f"• Объём: <b>{o['qty']} ⭐</b>\n"
+                f"• Сумма: <b>{o['rub']:.2f} ₽</b>"
+                "</blockquote>\n"
+                f"<code>{str(e)[:400]}</code>"
+            ),
+            reply_markup=None,
+            parse_mode="HTML",
+        )
+        await bot.send_message(
+            o["uid"],
+            f"⏳ <b>Заявка #{oid} на ручной проверке</b>\n\n"
+            "Оплату видим, но автоотправка затупила. "
+            f"Напиши в @{SUPPORT_USERNAME} с номером заявки.",
+            parse_mode="HTML",
+        )
+
+
+@router.callback_query(F.data.startswith("no_"))
+async def no_btn(c: CallbackQuery):
+    if c.from_user.id != ADMIN:
+        await c.answer()
+        return
+    oid = int(c.data.split("_")[1])
+    o = orders.get(oid)
+    if not o or o["status"] != "pending":
+        await c.answer("Уже обработано", show_alert=True)
+        return
+    o["status"] = "rejected"
+    await c.message.edit_caption(
+        caption=(c.message.caption or "") + "\n\n❌ <b>Отклонено</b>",
+        reply_markup=None,
+        parse_mode="HTML",
+    )
+    await bot.send_message(
+        o["uid"],
+        f"😕 <b>Заявка #{oid} отклонена</b>\n\n"
+        f"Если деньги списались — пиши в @{SUPPORT_USERNAME}, разберёмся.",
+        parse_mode="HTML",
+    )
+    await c.answer("Отклонено")
+
+
+async def main():
+    dp.include_router(router)
+    print("Бот запущен!")
+    await dp.start_polling(bot)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
