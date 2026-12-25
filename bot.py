@@ -16,11 +16,11 @@ TOKEN = os.getenv("BOT_TOKEN", "").strip()
 ADMIN = int(os.getenv("ADMIN_ID", "8355363043"))
 SUPPORT_USERNAME = os.getenv("SUPPORT_USERNAME", "NUBvs67").lstrip("@")
 CHANNEL_USERNAME = os.getenv("CHANNEL_USERNAME", "pacric176").lstrip("@")
-PRICE = float(os.getenv("STAR_PRICE", "1.55"))
+PRICE = float(os.getenv("STAR_PRICE", "1.6"))
 MIN_STARS = int(os.getenv("MIN_STARS", "50"))
 PAY = os.getenv(
     "PAY_DETAILS",
-    "Ozon Банк (СБП): +7 927 007-24-58",
+    "Альфа-Банк (СБП / карта): +7 927 206-50-15",
 )
 
 TON_SEED = os.getenv("TON_SEED", "").strip()
@@ -150,7 +150,7 @@ def welcome_text() -> str:
         "<blockquote>"
         f"• Прайс: <b>{PRICE:.2f} ₽</b> за 1 ⭐\n"
         f"• Минимум: <b>{MIN_STARS} ⭐</b> (можно любое число)\n"
-        "• Оплата: <b>Ozon Банк · СБП</b>\n"
+        "• Оплата: <b>Альфа-Банк · СБП / карта</b>\n"
         "• Доставка: <b>автоматом после чека</b>"
         "</blockquote>\n"
         "Выбирай пакет или жми «Зарядить звёзды» 🚀"
@@ -202,7 +202,7 @@ async def faq(c: CallbackQuery):
         "<blockquote>"
         "<b>1.</b> Берёшь готовый пакет или пишешь своё число\n"
         "<b>2.</b> Кидаешь <b>@username</b> (себе или другу)\n"
-        "<b>3.</b> Переводишь по СБП на <b>Ozon Банк</b> и шлёшь скрин чека\n"
+        "<b>3.</b> Переводишь по СБП / карте на <b>Альфа-Банк</b> и шлёшь скрин чека\n"
         "<b>4.</b> Подтверждаем — звёзды улетают сами ✨"
         "</blockquote>"
     )
